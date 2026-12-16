@@ -1,311 +1,109 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { storefrontApiRequest, type Money, type ShopifyProduct } from "@/lib/shopify";
+import { fetchProducts, type Product } from "@/lib/products";
 
 export interface CartItem {
-  lineId: string | null; // Shopify cart line ID, null until synced
-  product: ShopifyProduct;
-  variantId: string;
-  variantTitle: string;
-  price: Money;
+  productId: string;
+  slug: string;
+  title: string;
+  price: number;
+  image: string | null;
   quantity: number;
-  selectedOptions: Array<{ name: string; value: string }>;
 }
 
 interface CartStore {
   items: CartItem[];
-  cartId: string | null;
-  checkoutUrl: string | null;
-  isLoading: boolean;
   isSyncing: boolean;
-  addItem: (item: Omit<CartItem, "lineId">) => Promise<boolean>;
-  updateQuantity: (variantId: string, quantity: number) => Promise<void>;
-  removeItem: (variantId: string) => Promise<void>;
+  addItem: (product: Product, quantity?: number) => void;
+  updateQuantity: (productId: string, quantity: number) => void;
+  removeItem: (productId: string) => void;
   clearCart: () => void;
-  syncCart: () => Promise<void>;
-  getCheckoutUrl: () => string | null;
+  // Re-checks the basket against the live catalogue: new prices apply, removed or sold-out items drop out.
+  syncCart: () => Promise<boolean>;
 }
 
-type UserError = { field: string[] | null; message: string };
-type CartLines = { edges: Array<{ node: { id: string; merchandise: { id: string } } }> };
-
-const CART_QUERY = `
-  query cart($id: ID!) {
-    cart(id: $id) { id totalQuantity }
-  }
-`;
-
-const CART_CREATE_MUTATION = `
-  mutation cartCreate($input: CartInput!) {
-    cartCreate(input: $input) {
-      cart {
-        id
-        checkoutUrl
-        lines(first: 100) { edges { node { id merchandise { ... on ProductVariant { id } } } } }
-      }
-      userErrors { field message }
-    }
-  }
-`;
-
-const CART_LINES_ADD_MUTATION = `
-  mutation cartLinesAdd($cartId: ID!, $lines: [CartLineInput!]!) {
-    cartLinesAdd(cartId: $cartId, lines: $lines) {
-      cart {
-        id
-        lines(first: 100) { edges { node { id merchandise { ... on ProductVariant { id } } } } }
-      }
-      userErrors { field message }
-    }
-  }
-`;
-
-const CART_LINES_UPDATE_MUTATION = `
-  mutation cartLinesUpdate($cartId: ID!, $lines: [CartLineUpdateInput!]!) {
-    cartLinesUpdate(cartId: $cartId, lines: $lines) {
-      cart { id }
-      userErrors { field message }
-    }
-  }
-`;
-
-const CART_LINES_REMOVE_MUTATION = `
-  mutation cartLinesRemove($cartId: ID!, $lineIds: [ID!]!) {
-    cartLinesRemove(cartId: $cartId, lineIds: $lineIds) {
-      cart { id }
-      userErrors { field message }
-    }
-  }
-`;
-
-function formatCheckoutUrl(checkoutUrl: string): string {
-  try {
-    const url = new URL(checkoutUrl);
-    url.searchParams.set("channel", "online_store"); // Required for checkout to work without password
-    return url.toString();
-  } catch {
-    return checkoutUrl;
-  }
-}
-
-function isCartNotFoundError(userErrors: UserError[]): boolean {
-  return userErrors.some(
-    (e) =>
-      e.message.toLowerCase().includes("cart not found") ||
-      e.message.toLowerCase().includes("does not exist"),
-  );
-}
-
-type LineResult = { success: boolean; lineId?: string; cartNotFound?: boolean };
-
-async function createShopifyCart(
-  item: CartItem,
-): Promise<{ cartId: string; checkoutUrl: string; lineId: string } | null> {
-  const data = await storefrontApiRequest<{
-    cartCreate: {
-      cart: { id: string; checkoutUrl: string; lines: CartLines } | null;
-      userErrors: UserError[];
-    };
-  }>(CART_CREATE_MUTATION, {
-    input: { lines: [{ quantity: item.quantity, merchandiseId: item.variantId }] },
-  });
-  const result = data?.data.cartCreate;
-  if (!result) return null;
-  if (result.userErrors.length > 0) {
-    console.error("Cart creation failed:", result.userErrors);
-    return null;
-  }
-  const cart = result.cart;
-  if (!cart?.checkoutUrl) return null;
-  const lineId = cart.lines.edges[0]?.node.id;
-  if (!lineId) return null;
-  return { cartId: cart.id, checkoutUrl: formatCheckoutUrl(cart.checkoutUrl), lineId };
-}
-
-async function addLineToShopifyCart(cartId: string, item: CartItem): Promise<LineResult> {
-  const data = await storefrontApiRequest<{
-    cartLinesAdd: { cart: { id: string; lines: CartLines } | null; userErrors: UserError[] };
-  }>(CART_LINES_ADD_MUTATION, {
-    cartId,
-    lines: [{ quantity: item.quantity, merchandiseId: item.variantId }],
-  });
-  const userErrors = data?.data.cartLinesAdd.userErrors ?? [];
-  if (isCartNotFoundError(userErrors)) return { success: false, cartNotFound: true };
-  if (!data || userErrors.length > 0) {
-    console.error("Add line failed:", userErrors);
-    return { success: false };
-  }
-  const lines = data.data.cartLinesAdd.cart?.lines.edges ?? [];
-  const newLine = lines.find((l) => l.node.merchandise.id === item.variantId);
-  return newLine ? { success: true, lineId: newLine.node.id } : { success: true };
-}
-
-async function updateShopifyCartLine(cartId: string, lineId: string, quantity: number): Promise<LineResult> {
-  const data = await storefrontApiRequest<{ cartLinesUpdate: { userErrors: UserError[] } }>(
-    CART_LINES_UPDATE_MUTATION,
-    { cartId, lines: [{ id: lineId, quantity }] },
-  );
-  const userErrors = data?.data.cartLinesUpdate.userErrors ?? [];
-  if (isCartNotFoundError(userErrors)) return { success: false, cartNotFound: true };
-  if (!data || userErrors.length > 0) {
-    console.error("Update line failed:", userErrors);
-    return { success: false };
-  }
-  return { success: true };
-}
-
-async function removeLineFromShopifyCart(cartId: string, lineId: string): Promise<LineResult> {
-  const data = await storefrontApiRequest<{ cartLinesRemove: { userErrors: UserError[] } }>(
-    CART_LINES_REMOVE_MUTATION,
-    { cartId, lineIds: [lineId] },
-  );
-  const userErrors = data?.data.cartLinesRemove.userErrors ?? [];
-  if (isCartNotFoundError(userErrors)) return { success: false, cartNotFound: true };
-  if (!data || userErrors.length > 0) {
-    console.error("Remove line failed:", userErrors);
-    return { success: false };
-  }
-  return { success: true };
-}
+const MAX_QTY = 99;
 
 export const useCartStore = create<CartStore>()(
   persist(
     (set, get) => ({
       items: [],
-      cartId: null,
-      checkoutUrl: null,
-      isLoading: false,
       isSyncing: false,
 
-      // Resolves true when the item is in the Shopify cart.
-      addItem: async (item) => {
-        // Backstop if useCartSync isn't mounted: never overwrite the saved cart unread.
-        if (!useCartStore.persist?.hasHydrated()) await useCartStore.persist?.rehydrate();
-        const { items, cartId, clearCart } = get();
-        const existingItem = items.find((i) => i.variantId === item.variantId);
-
-        set({ isLoading: true });
-        try {
-          if (!cartId) {
-            const result = await createShopifyCart({ ...item, lineId: null });
-            if (!result) return false;
-            set({
-              cartId: result.cartId,
-              checkoutUrl: result.checkoutUrl,
-              items: [{ ...item, lineId: result.lineId }],
-            });
-            return true;
-          }
-          if (existingItem) {
-            const newQuantity = existingItem.quantity + item.quantity;
-            if (!existingItem.lineId) return false;
-            const result = await updateShopifyCartLine(cartId, existingItem.lineId, newQuantity);
-            if (result.success) {
-              set({
-                items: get().items.map((i) =>
-                  i.variantId === item.variantId ? { ...i, quantity: newQuantity } : i,
-                ),
-              });
-              return true;
-            }
-            if (result.cartNotFound) clearCart();
-            return false;
-          }
-          const result = await addLineToShopifyCart(cartId, { ...item, lineId: null });
-          if (result.success) {
-            set({ items: [...get().items, { ...item, lineId: result.lineId ?? null }] });
-            return true;
-          }
-          if (result.cartNotFound) clearCart();
-          return false;
-        } catch (error) {
-          console.error("Failed to add item:", error);
-          return false;
-        } finally {
-          set({ isLoading: false });
-        }
-      },
-
-      updateQuantity: async (variantId, quantity) => {
-        if (quantity <= 0) {
-          await get().removeItem(variantId);
+      addItem: (product, quantity = 1) => {
+        const { items } = get();
+        const existing = items.find((i) => i.productId === product.id);
+        if (existing) {
+          set({
+            items: items.map((i) =>
+              i.productId === product.id ? { ...i, quantity: Math.min(MAX_QTY, i.quantity + quantity) } : i,
+            ),
+          });
           return;
         }
-        const { items, cartId, clearCart } = get();
-        const item = items.find((i) => i.variantId === variantId);
-        if (!item?.lineId || !cartId) return;
-
-        set({ isLoading: true });
-        try {
-          const result = await updateShopifyCartLine(cartId, item.lineId, quantity);
-          if (result.success) {
-            set({ items: get().items.map((i) => (i.variantId === variantId ? { ...i, quantity } : i)) });
-          } else if (result.cartNotFound) {
-            clearCart();
-          }
-        } catch (error) {
-          console.error("Failed to update quantity:", error);
-        } finally {
-          set({ isLoading: false });
-        }
+        set({
+          items: [
+            ...items,
+            {
+              productId: product.id,
+              slug: product.slug,
+              title: product.title,
+              price: product.price,
+              image: product.images[0] ?? null,
+              quantity: Math.min(MAX_QTY, quantity),
+            },
+          ],
+        });
       },
 
-      removeItem: async (variantId) => {
-        const { items, cartId, clearCart } = get();
-        const item = items.find((i) => i.variantId === variantId);
-        if (!item?.lineId || !cartId) return;
-
-        set({ isLoading: true });
-        try {
-          const result = await removeLineFromShopifyCart(cartId, item.lineId);
-          if (result.success) {
-            const newItems = get().items.filter((i) => i.variantId !== variantId);
-            if (newItems.length === 0) clearCart();
-            else set({ items: newItems });
-          } else if (result.cartNotFound) {
-            clearCart();
-          }
-        } catch (error) {
-          console.error("Failed to remove item:", error);
-        } finally {
-          set({ isLoading: false });
-        }
+      updateQuantity: (productId, quantity) => {
+        if (quantity <= 0) return get().removeItem(productId);
+        set({
+          items: get().items.map((i) =>
+            i.productId === productId ? { ...i, quantity: Math.min(MAX_QTY, quantity) } : i,
+          ),
+        });
       },
 
-      clearCart: () => set({ items: [], cartId: null, checkoutUrl: null }),
-      getCheckoutUrl: () => get().checkoutUrl,
+      removeItem: (productId) => set({ items: get().items.filter((i) => i.productId !== productId) }),
+
+      clearCart: () => set({ items: [] }),
 
       syncCart: async () => {
-        const { cartId, isSyncing, clearCart } = get();
-        if (!cartId || isSyncing) return;
-
+        const { items, isSyncing } = get();
+        if (items.length === 0 || isSyncing) return false;
         set({ isSyncing: true });
         try {
-          const data = await storefrontApiRequest<{ cart: { id: string; totalQuantity: number } | null }>(
-            CART_QUERY,
-            { id: cartId },
-          );
-          if (!data) return; // API error (e.g. 402 billing): keep the local cart
-          const cart = data.data.cart;
-          if (!cart || cart.totalQuantity === 0) clearCart();
+          const live = new Map((await fetchProducts()).map((p) => [p.id, p]));
+          let changed = false;
+          const next: CartItem[] = [];
+          for (const item of get().items) {
+            const p = live.get(item.productId);
+            if (!p || !p.visible || !p.inStock) {
+              changed = true;
+              continue;
+            }
+            const image = p.images[0] ?? null;
+            if (p.price !== item.price || p.title !== item.title || image !== item.image) changed = true;
+            next.push({ ...item, slug: p.slug, title: p.title, price: p.price, image });
+          }
+          if (changed) set({ items: next });
+          return changed;
         } catch (error) {
-          console.error("Failed to sync cart with Shopify:", error);
+          console.error("Failed to refresh basket:", error); // offline: keep the basket as it is
+          return false;
         } finally {
           set({ isSyncing: false });
         }
       },
     }),
     {
-      name: "shopify-cart",
+      name: "montclair-cart",
+      version: 1,
       storage: createJSONStorage(() => localStorage),
-      // Loaded after mount by useCartSync, so the first render matches server-rendered HTML
       skipHydration: true,
-      partialize: (state) => ({
-        items: state.items,
-        cartId: state.cartId,
-        checkoutUrl: state.checkoutUrl,
-      }),
+      partialize: (state) => ({ items: state.items }),
     },
   ),
 );
