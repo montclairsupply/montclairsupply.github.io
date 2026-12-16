@@ -14,6 +14,62 @@ export type Database = {
   }
   public: {
     Tables: {
+      admins: {
+        Row: { user_id: string }
+        ComputedFields: never
+        Insert: { user_id: string }
+        Update: { user_id?: string }
+        Relationships: []
+      }
+      products: {
+        Row: {
+          category: string
+          compare_at_price: number | null
+          created_at: string
+          description: string
+          id: string
+          images: string[]
+          in_stock: boolean
+          labels: string[]
+          price: number
+          slug: string
+          title: string
+          updated_at: string
+          visible: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          category: string
+          compare_at_price?: number | null
+          created_at?: string
+          description?: string
+          id?: string
+          images?: string[]
+          in_stock?: boolean
+          labels?: string[]
+          price: number
+          slug: string
+          title: string
+          updated_at?: string
+          visible?: boolean
+        }
+        Update: {
+          category?: string
+          compare_at_price?: number | null
+          created_at?: string
+          description?: string
+          id?: string
+          images?: string[]
+          in_stock?: boolean
+          labels?: string[]
+          price?: number
+          slug?: string
+          title?: string
+          updated_at?: string
+          visible?: boolean
+        }
+        Relationships: []
+      }
       contact_submissions: {
         Row: {
           created_at: string
