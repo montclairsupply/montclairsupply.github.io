@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Loader2, Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -10,6 +10,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { orderHref } from "@/lib/checkout";
 import { formatZar } from "@/lib/money";
 import { useCartStore } from "@/stores/cartStore";
 
@@ -20,22 +21,18 @@ const qtyButton =
 
 export function CartDrawer() {
   const [isOpen, setIsOpen] = useState(false);
-  const { items, isLoading, isSyncing, updateQuantity, removeItem, getCheckoutUrl, syncCart } =
-    useCartStore();
+  const { items, updateQuantity, removeItem, syncCart } = useCartStore();
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
-  const totalPrice = items.reduce(
-    (sum, item) => sum + Number.parseFloat(item.price.amount) * item.quantity,
-    0,
-  );
+  const totalPrice = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   useEffect(() => {
     if (isOpen) void syncCart();
   }, [isOpen, syncCart]);
 
   const handleCheckout = () => {
-    const checkoutUrl = getCheckoutUrl();
-    if (checkoutUrl) {
-      window.open(checkoutUrl, "_blank");
+    const href = orderHref(items);
+    if (href) {
+      window.open(href, "_blank", "noopener");
       setIsOpen(false);
     }
   };
@@ -77,31 +74,24 @@ export function CartDrawer() {
           <>
             <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto pt-4 pr-1">
               {items.map((item) => {
-                const image = item.product.node.images.edges[0]?.node;
-                const options = item.selectedOptions
-                  .filter((o) => o.name !== "Title")
-                  .map((o) => o.value)
-                  .join(" · ");
                 return (
-                  <li key={item.variantId} className="flex gap-4 py-5">
+                  <li key={item.productId} className="flex gap-4 py-5">
                     <div className="size-20 shrink-0 overflow-hidden bg-muted">
-                      {image ? (
-                        <img src={image.url} alt={item.product.node.title} className="size-full object-cover" />
+                      {item.image ? (
+                        <img src={item.image} alt={item.title} className="size-full object-cover" />
                       ) : null}
                     </div>
                     <div className="min-w-0 flex-1">
                       <h3 className="truncate font-sans text-sm font-medium text-charcoal">
-                        {item.product.node.title}
+                        {item.title}
                       </h3>
-                      {options ? <p className="mt-1 text-xs text-muted-foreground">{options}</p> : null}
-                      <p className="mt-2 text-sm font-medium text-forest">{formatZar(item.price.amount)}</p>
+                      <p className="mt-2 text-sm font-medium text-forest">{formatZar(item.price)}</p>
                       <div className="mt-3 flex items-center gap-2">
                         <button
                           type="button"
                           className={qtyButton}
                           aria-label="Decrease quantity"
-                          disabled={isLoading}
-                          onClick={() => void updateQuantity(item.variantId, item.quantity - 1)}
+                          onClick={() => updateQuantity(item.productId, item.quantity - 1)}
                         >
                           <Minus className="size-3" />
                         </button>
@@ -110,17 +100,15 @@ export function CartDrawer() {
                           type="button"
                           className={qtyButton}
                           aria-label="Increase quantity"
-                          disabled={isLoading}
-                          onClick={() => void updateQuantity(item.variantId, item.quantity + 1)}
+                          onClick={() => updateQuantity(item.productId, item.quantity + 1)}
                         >
                           <Plus className="size-3" />
                         </button>
                         <button
                           type="button"
                           className="ml-auto inline-flex size-7 items-center justify-center text-muted-foreground hover:text-destructive cursor-pointer"
-                          aria-label={`Remove ${item.product.node.title}`}
-                          disabled={isLoading}
-                          onClick={() => void removeItem(item.variantId)}
+                          aria-label={`Remove ${item.title}`}
+                          onClick={() => removeItem(item.productId)}
                         >
                           <Trash2 className="size-4" strokeWidth={1.5} />
                         </button>
@@ -136,15 +124,14 @@ export function CartDrawer() {
                 <span className="font-display text-2xl text-forest">{formatZar(totalPrice)}</span>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Delivery options and any discount code are applied at checkout.
+                Your order is sent to us on WhatsApp, where we confirm delivery and payment with you.
               </p>
               <button
                 type="button"
                 onClick={handleCheckout}
-                disabled={isLoading || isSyncing}
                 className={`${ctaPrimary} w-full`}
               >
-                {isLoading || isSyncing ? <Loader2 className="size-4 animate-spin" /> : "Secure Checkout"}
+                Order on WhatsApp
               </button>
             </div>
           </>
