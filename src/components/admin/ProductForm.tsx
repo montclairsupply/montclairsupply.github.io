@@ -1,0 +1,270 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { Loader2, Star, Trash2, Upload } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
+import { toast } from "sonner";
+import { z } from "zod";
+
+import { ctaOutline, ctaPrimary } from "@/components/site/cta";
+import { supabase } from "@/integrations/supabase/client";
+import { categories } from "@/lib/catalogue";
+import { deleteProductImages, uploadProductImage } from "@/lib/images";
+import { productLabels, slugify, type Product } from "@/lib/products";
+
+const field =
+  "mt-2 w-full border border-input bg-card px-4 py-3 text-sm outline-hidden transition-colors focus:border-forest";
+const label = "text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-forest";
+const hint = "mt-2 text-xs text-charcoal/60";
+
+const schema = z.object({
+  title: z.string().trim().min(1, "Please enter a product name").max(160),
+  description: z.string().trim().max(4000),
+  category: z.string().min(1, "Please choose a category"),
+  price: z.number({ error: "Please enter a price" }).min(0, "Price can't be negative").max(1_000_000),
+  compareAt: z.number().min(0).max(1_000_000).nullable(),
+});
+
+const toNumber = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
+
+export function ProductForm({ product, onDone }: { product: Product | null; onDone: () => void }) {
+  const queryClient = useQueryClient();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [title, setTitle] = useState(product?.title ?? "");
+  const [description, setDescription] = useState(product?.description ?? "");
+  const [category, setCategory] = useState(product?.category ?? categories[0]?.slug ?? "");
+  const [price, setPrice] = useState(product ? String(product.price) : "");
+  const [compareAt, setCompareAt] = useState(product?.compareAtPrice != null ? String(product.compareAtPrice) : "");
+  const [tags, setTags] = useState<string[]>(product?.labels ?? []);
+  const [inStock, setInStock] = useState(product?.inStock ?? true);
+  const [visible, setVisible] = useState(product?.visible ?? true);
+  const [images, setImages] = useState<string[]>(product?.images ?? []);
+  const [uploaded, setUploaded] = useState<string[]>([]); // uploaded in this session, not saved yet
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    setError(null);
+    try {
+      for (const file of Array.from(files)) {
+        const url = await uploadProductImage(file);
+        setImages((prev) => [...prev, url]);
+        setUploaded((prev) => [...prev, url]);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "A photo couldn't be uploaded.");
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  }
+
+  function removeImage(url: string) {
+    setImages((prev) => prev.filter((u) => u !== url));
+  }
+
+  function makeMain(url: string) {
+    setImages((prev) => [url, ...prev.filter((u) => u !== url)]);
+  }
+
+  async function cancel() {
+    if (uploaded.length > 0) await deleteProductImages(uploaded).catch(() => {});
+    onDone();
+  }
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    const parsed = schema.safeParse({
+      title,
+      description,
+      category,
+      price: toNumber(price),
+      compareAt: toNumber(compareAt),
+    });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "Please check the form.");
+      return;
+    }
+    const d = parsed.data;
+    setSaving(true);
+    const values = {
+      title: d.title,
+      description: d.description,
+      category: d.category,
+      price: d.price,
+      compare_at_price: d.compareAt,
+      labels: tags,
+      in_stock: inStock,
+      visible,
+      images,
+    };
+    const result = product
+      ? await supabase.from("products").update(values).eq("id", product.id)
+      : await supabase.from("products").insert({ ...values, slug: slugify(d.title) });
+    setSaving(false);
+    if (result.error) {
+      setError(`Couldn't save: ${result.error.message}`);
+      return;
+    }
+    // Photos taken off this product (or uploaded then removed) are no longer needed.
+    const dropped = [...(product?.images ?? []), ...uploaded].filter((u) => !images.includes(u));
+    if (dropped.length > 0) await deleteProductImages(dropped).catch(() => {});
+    await queryClient.invalidateQueries({ queryKey: ["products"] });
+    toast.success(product ? "Product updated" : "Product added", { description: d.title });
+    onDone();
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-8 border border-border bg-card p-6 md:p-10">
+      <h2 className="text-3xl text-forest">{product ? "Edit product" : "Add a product"}</h2>
+
+      <div>
+        <p className={label}>Photos</p>
+        <p className={hint}>The first photo is the main one shown in the shop. You can add several.</p>
+        <ul className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+          {images.map((url, i) => (
+            <li key={url} className="relative">
+              <img src={url} alt={`Product photo ${i + 1}`} className="aspect-square w-full bg-muted object-cover" />
+              {i === 0 ? (
+                <span className="absolute top-1 left-1 bg-forest px-1.5 py-0.5 text-[0.55rem] font-semibold uppercase tracking-widest text-ivory">
+                  Main
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => makeMain(url)}
+                  aria-label="Make this the main photo"
+                  className="absolute top-1 left-1 inline-flex size-6 cursor-pointer items-center justify-center bg-ivory/90 text-forest"
+                >
+                  <Star className="size-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => removeImage(url)}
+                aria-label="Remove this photo"
+                className="absolute top-1 right-1 inline-flex size-6 cursor-pointer items-center justify-center bg-ivory/90 text-destructive"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </li>
+          ))}
+          <li>
+            <button
+              type="button"
+              onClick={() => fileInput.current?.click()}
+              disabled={uploading}
+              className="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1 border border-dashed border-forest/50 text-xs text-forest hover:bg-muted disabled:opacity-60"
+            >
+              {uploading ? <Loader2 className="size-5 animate-spin" /> : <Upload className="size-5" strokeWidth={1.5} />}
+              {uploading ? "Uploading" : "Add photos"}
+            </button>
+          </li>
+        </ul>
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => void onFiles(e.target.files)}
+        />
+      </div>
+
+      <label className="block">
+        <span className={label}>Product name</span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} required className={field} />
+      </label>
+
+      <div className="grid gap-6 sm:grid-cols-3">
+        <label className="block">
+          <span className={label}>Price (R)</span>
+          <input
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            inputMode="decimal"
+            required
+            placeholder="e.g. 149.99"
+            className={field}
+          />
+        </label>
+        <label className="block">
+          <span className={label}>Old price (optional)</span>
+          <input
+            value={compareAt}
+            onChange={(e) => setCompareAt(e.target.value)}
+            inputMode="decimal"
+            placeholder="Shown crossed out"
+            className={field}
+          />
+        </label>
+        <label className="block">
+          <span className={label}>Category</span>
+          <select value={category} onChange={(e) => setCategory(e.target.value)} className={field}>
+            {categories.map((c) => (
+              <option key={c.slug} value={c.slug}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <label className="block">
+        <span className={label}>Description</span>
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          rows={5}
+          maxLength={4000}
+          className={field}
+        />
+      </label>
+
+      <fieldset>
+        <legend className={label}>Badges</legend>
+        <div className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
+          {productLabels.map((l) => (
+            <label key={l.tag} className="flex cursor-pointer items-center gap-2 text-sm text-charcoal">
+              <input
+                type="checkbox"
+                checked={tags.includes(l.tag)}
+                onChange={(e) => setTags((prev) => (e.target.checked ? [...prev, l.tag] : prev.filter((t) => t !== l.tag)))}
+                className="size-4 accent-forest"
+              />
+              {l.name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="flex flex-wrap gap-x-10 gap-y-3 border-t border-border pt-6">
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-charcoal">
+          <input type="checkbox" checked={inStock} onChange={(e) => setInStock(e.target.checked)} className="size-4 accent-forest" />
+          In stock <span className="text-charcoal/55">(untick to show “Sold Out”)</span>
+        </label>
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-charcoal">
+          <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} className="size-4 accent-forest" />
+          Show in the shop <span className="text-charcoal/55">(untick to hide)</span>
+        </label>
+      </div>
+
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap gap-4">
+        <button type="submit" disabled={saving || uploading} className={ctaPrimary}>
+          {saving ? <Loader2 className="size-4 animate-spin" /> : product ? "Save changes" : "Add product"}
+        </button>
+        <button type="button" onClick={() => void cancel()} disabled={saving} className={ctaOutline}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
