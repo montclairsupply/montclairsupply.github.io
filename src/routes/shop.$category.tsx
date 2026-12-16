@@ -1,7 +1,9 @@
 import { createFileRoute, Link, notFound, type ErrorComponentProps } from "@tanstack/react-router";
 
 import { ctaOutline, ctaPrimary } from "@/components/site/cta";
+import { ProductGrid, ProductGridSkeleton } from "@/components/site/ProductCard";
 import { findCategory } from "@/lib/catalogue";
+import { filterProducts, useStorefrontProducts } from "@/lib/products";
 import { pageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/shop/$category")({
@@ -37,6 +39,8 @@ export const Route = createFileRoute("/shop/$category")({
 
 function CategoryPage() {
   const category = Route.useLoaderData();
+  const { data, isPending } = useStorefrontProducts();
+  const products = filterProducts(data ?? [], { category: category.slug });
   return (
     <>
       <section className="border-b border-border bg-muted/60">
@@ -59,6 +63,11 @@ function CategoryPage() {
         </div>
       </section>
       <div className="shell py-16 md:py-24">
+        {isPending ? (
+          <ProductGridSkeleton />
+        ) : products.length > 0 ? (
+          <ProductGrid products={products} />
+        ) : (
         <div className="mx-auto max-w-xl border border-border bg-card p-10 text-center">
           <h2 className="text-2xl text-forest">This collection is being prepared</h2>
           <p className="mt-4 text-sm leading-relaxed text-charcoal/75">
@@ -74,6 +83,7 @@ function CategoryPage() {
             </Link>
           </div>
         </div>
+        )}
       </div>
     </>
   );

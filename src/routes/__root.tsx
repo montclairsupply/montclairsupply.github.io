@@ -16,6 +16,13 @@ import { Header } from "@/components/site/Header";
 import { WhatsAppButton } from "@/components/site/WhatsAppButton";
 import { Toaster } from "@/components/ui/sonner";
 import { useCartSync } from "@/hooks/useCartSync";
+import { useLiveProducts } from "@/lib/products";
+
+// Renders nothing; keeps product lists fresh while the site is open.
+function LiveCatalogue() {
+  useLiveProducts();
+  return null;
+}
 
 function NotFoundComponent() {
   return (
@@ -124,6 +131,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <HeadContent />
+      <LiveCatalogue />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <div className="flex min-h-screen flex-col">
         <AnnouncementBar />
