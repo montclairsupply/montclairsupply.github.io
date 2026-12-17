@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Star, Trash2, Upload } from "lucide-react";
+import { Loader2, Star, Trash2, Upload, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -8,7 +8,7 @@ import { ctaOutline, ctaPrimary } from "@/components/site/cta";
 import { supabase } from "@/integrations/supabase/client";
 import { categories } from "@/lib/catalogue";
 import { deleteProductImages, uploadProductImage } from "@/lib/images";
-import { productLabels, slugify, type Product } from "@/lib/products";
+import { colourPresets, productLabels, slugify, type Product, type ProductColor } from "@/lib/products";
 
 const field =
   "mt-2 w-full border border-input bg-card px-4 py-3 text-sm outline-hidden transition-colors focus:border-forest";
@@ -34,6 +34,10 @@ export function ProductForm({ product, onDone }: { product: Product | null; onDo
   const [price, setPrice] = useState(product ? String(product.price) : "");
   const [compareAt, setCompareAt] = useState(product?.compareAtPrice != null ? String(product.compareAtPrice) : "");
   const [tags, setTags] = useState<string[]>(product?.labels ?? []);
+  const [hasColors, setHasColors] = useState((product?.colors.length ?? 0) > 0);
+  const [colors, setColors] = useState<ProductColor[]>(product?.colors ?? []);
+  const [newName, setNewName] = useState("");
+  const [newHex, setNewHex] = useState("#1e3a5f");
   const [inStock, setInStock] = useState(product?.inStock ?? true);
   const [visible, setVisible] = useState(product?.visible ?? true);
   const [images, setImages] = useState<string[]>(product?.images ?? []);
@@ -58,6 +62,17 @@ export function ProductForm({ product, onDone }: { product: Product | null; onDo
       setUploading(false);
       if (fileInput.current) fileInput.current.value = "";
     }
+  }
+
+  function addColor(c: ProductColor) {
+    const name = c.name.trim();
+    if (!name) return;
+    if (colors.some((x) => x.name.toLowerCase() === name.toLowerCase())) {
+      setError(`${name} has already been added.`);
+      return;
+    }
+    setError(null);
+    setColors((prev) => [...prev, { name, hex: c.hex }]);
   }
 
   function removeImage(url: string) {
@@ -88,6 +103,10 @@ export function ProductForm({ product, onDone }: { product: Product | null; onDo
       return;
     }
     const d = parsed.data;
+    if (hasColors && colors.length === 0) {
+      setError("Add at least one colour, or untick “This product comes in different colours”.");
+      return;
+    }
     setSaving(true);
     const values = {
       title: d.title,
@@ -99,6 +118,7 @@ export function ProductForm({ product, onDone }: { product: Product | null; onDo
       in_stock: inStock,
       visible,
       images,
+      colors: hasColors ? colors.map((c) => ({ name: c.name, hex: c.hex })) : [], // unticked = no colour choice
     };
     const result = product
       ? await supabase.from("products").update(values).eq("id", product.id)
@@ -222,6 +242,100 @@ export function ProductForm({ product, onDone }: { product: Product | null; onDo
           className={field}
         />
       </label>
+
+      <div>
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-charcoal">
+          <input
+            type="checkbox"
+            checked={hasColors}
+            onChange={(e) => setHasColors(e.target.checked)}
+            className="size-4 accent-forest"
+          />
+          <span className={label}>This product comes in different colours</span>
+        </label>
+        {hasColors ? (
+          <div className="mt-4 space-y-5 border border-border p-5">
+            {colors.length > 0 ? (
+              <ul className="flex flex-wrap gap-2">
+                {colors.map((c) => (
+                  <li key={c.name} className="flex items-center gap-2 border border-border py-1 pr-1 pl-2 text-sm">
+                    <span className="size-4 border border-charcoal/25" style={{ backgroundColor: c.hex }} />
+                    {c.name}
+                    <button
+                      type="button"
+                      onClick={() => setColors((prev) => prev.filter((x) => x.name !== c.name))}
+                      aria-label={`Remove ${c.name}`}
+                      className="inline-flex size-6 cursor-pointer items-center justify-center text-destructive hover:bg-muted"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-charcoal/60">No colours added yet.</p>
+            )}
+
+            <div>
+              <p className={label}>Quick add</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {colourPresets
+                  .filter((p) => !colors.some((c) => c.name === p.name))
+                  .map((p) => (
+                    <button
+                      key={p.name}
+                      type="button"
+                      onClick={() => addColor(p)}
+                      className="flex cursor-pointer items-center gap-2 border border-border px-2.5 py-1.5 text-xs text-charcoal hover:bg-muted"
+                    >
+                      <span className="size-3.5 border border-charcoal/25" style={{ backgroundColor: p.hex }} />
+                      {p.name}
+                    </button>
+                  ))}
+              </div>
+            </div>
+
+            <div>
+              <p className={label}>Or add your own</p>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <input
+                  type="color"
+                  value={newHex}
+                  onChange={(e) => setNewHex(e.target.value)}
+                  aria-label="Pick the colour"
+                  className="size-11 cursor-pointer border border-input bg-card p-1"
+                />
+                <input
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addColor({ name: newName, hex: newHex });
+                      setNewName("");
+                    }
+                  }}
+                  maxLength={40}
+                  placeholder="Colour name, e.g. Sage Green"
+                  className="min-w-0 flex-1 border border-input bg-card px-4 py-3 text-sm outline-hidden transition-colors focus:border-forest"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    addColor({ name: newName, hex: newHex });
+                    setNewName("");
+                  }}
+                  className={ctaOutline}
+                >
+                  Add colour
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className={hint}>Leave this unticked if the product only comes in one colour.</p>
+        )}
+      </div>
 
       <fieldset>
         <legend className={label}>Badges</legend>

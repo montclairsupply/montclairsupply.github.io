@@ -75,7 +75,7 @@ export function CartDrawer() {
             <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto pt-4 pr-1">
               {items.map((item) => {
                 return (
-                  <li key={item.productId} className="flex gap-4 py-5">
+                  <li key={item.lineId} className="flex gap-4 py-5">
                     <div className="size-20 shrink-0 overflow-hidden bg-muted">
                       {item.image ? (
                         <img src={item.image} alt={item.title} className="size-full object-cover" />
@@ -85,13 +85,14 @@ export function CartDrawer() {
                       <h3 className="truncate font-sans text-sm font-medium text-charcoal">
                         {item.title}
                       </h3>
+                      {item.color ? <p className="mt-1 text-xs text-muted-foreground">Colour: {item.color}</p> : null}
                       <p className="mt-2 text-sm font-medium text-forest">{formatZar(item.price)}</p>
                       <div className="mt-3 flex items-center gap-2">
                         <button
                           type="button"
                           className={qtyButton}
                           aria-label="Decrease quantity"
-                          onClick={() => updateQuantity(item.productId, item.quantity - 1)}
+                          onClick={() => updateQuantity(item.lineId, item.quantity - 1)}
                         >
                           <Minus className="size-3" />
                         </button>
@@ -100,7 +101,7 @@ export function CartDrawer() {
                           type="button"
                           className={qtyButton}
                           aria-label="Increase quantity"
-                          onClick={() => updateQuantity(item.productId, item.quantity + 1)}
+                          onClick={() => updateQuantity(item.lineId, item.quantity + 1)}
                         >
                           <Plus className="size-3" />
                         </button>
@@ -108,7 +109,7 @@ export function CartDrawer() {
                           type="button"
                           className="ml-auto inline-flex size-7 items-center justify-center text-muted-foreground hover:text-destructive cursor-pointer"
                           aria-label={`Remove ${item.title}`}
-                          onClick={() => removeItem(item.productId)}
+                          onClick={() => removeItem(item.lineId)}
                         >
                           <Trash2 className="size-4" strokeWidth={1.5} />
                         </button>

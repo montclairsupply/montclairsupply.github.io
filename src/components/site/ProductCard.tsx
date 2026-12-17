@@ -37,6 +37,22 @@ export function Price({ product, className = "" }: { product: Product; className
   );
 }
 
+export function Swatches({ product, className = "" }: { product: Product; className?: string }) {
+  if (product.colors.length === 0) return null;
+  return (
+    <ul className={`flex flex-wrap gap-1.5 ${className}`} aria-label="Available colours">
+      {product.colors.map((c) => (
+        <li
+          key={c.name}
+          title={c.name}
+          className="size-3.5 border border-charcoal/25"
+          style={{ backgroundColor: c.hex }}
+        />
+      ))}
+    </ul>
+  );
+}
+
 export function ProductCard({ product }: { product: Product }) {
   const addItem = useCartStore((state) => state.addItem);
   const image = product.images[0];
@@ -67,12 +83,18 @@ export function ProductCard({ product }: { product: Product }) {
           <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-charcoal/65">{product.description}</p>
         ) : null}
         <Price product={product} className="mt-3 font-display text-lg text-forest" />
+        <Swatches product={product} className="mt-3" />
       </Link>
       <div className="mt-auto">
         {!product.inStock ? (
           <button type="button" disabled className={action}>
             Sold Out
           </button>
+        ) : product.colors.length > 0 ? (
+          // A colour has to be picked first, which happens on the product page.
+          <Link to="/product/$handle" params={{ handle: product.slug }} className={action}>
+            Choose Colour
+          </Link>
         ) : (
           <button type="button" onClick={handleAdd} className={action}>
             Add to Cart
