@@ -7,6 +7,38 @@ export const backendConfigured = Boolean(
   import.meta.env["VITE_SUPABASE_URL"] && import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"],
 );
 
+export interface ProductColor {
+  name: string;
+  hex: string;
+}
+
+// One-click colours in the admin form; any other colour can be added by name.
+export const colourPresets: ProductColor[] = [
+  { name: "Black", hex: "#1a1a1a" },
+  { name: "White", hex: "#ffffff" },
+  { name: "Grey", hex: "#9ca3af" },
+  { name: "Navy", hex: "#1e3a5f" },
+  { name: "Blue", hex: "#3b82f6" },
+  { name: "Red", hex: "#c0392b" },
+  { name: "Pink", hex: "#f4a5c0" },
+  { name: "Purple", hex: "#8b5cf6" },
+  { name: "Green", hex: "#2f855a" },
+  { name: "Yellow", hex: "#f6c945" },
+  { name: "Orange", hex: "#ed8936" },
+  { name: "Brown", hex: "#8b5e3c" },
+];
+
+export function parseColors(value: unknown): ProductColor[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((c) => {
+    if (c && typeof c === "object" && typeof (c as ProductColor).name === "string") {
+      const { name, hex } = c as ProductColor;
+      return name.trim() ? [{ name: name.trim(), hex: /^#[0-9a-f]{6}$/i.test(hex) ? hex : "#cccccc" }] : [];
+    }
+    return [];
+  });
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -19,6 +51,7 @@ export interface Product {
   inStock: boolean;
   visible: boolean;
   images: string[];
+  colors: ProductColor[]; // empty = the product has no colour choice
   createdAt: string;
 }
 
@@ -46,6 +79,7 @@ export function fromRow(row: Tables<"products">): Product {
     inStock: row.in_stock,
     visible: row.visible,
     images: row.images ?? [],
+    colors: parseColors(row.colors),
     createdAt: row.created_at,
   };
 }

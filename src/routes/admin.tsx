@@ -81,7 +81,7 @@ function Login() {
     setError(null);
     const { error: err } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     setBusy(false);
-    if (err) setError(err.message);
+    if (err) setError("That email and password didn't match. Please try again.");
   }
 
   return (
@@ -231,6 +231,7 @@ function Dashboard({ email, signOut }: { email: string; signOut: () => void }) {
                   <p className="truncate text-sm font-medium text-charcoal">{p.title}</p>
                   <p className="mt-1 text-xs text-charcoal/65">
                     {findCategory(p.category)?.navLabel ?? p.category} · {formatZar(p.price)}
+                    {p.colors.length > 0 ? ` · ${p.colors.length} colours` : ""}
                     {!p.inStock ? " · Sold out" : ""}
                     {!p.visible ? " · Hidden" : ""}
                   </p>

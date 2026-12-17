@@ -47,11 +47,21 @@ function ProductPage() {
   const addItem = useCartStore((state) => state.addItem);
   const [selected, setSelected] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [color, setColor] = useState<string | null>(null);
+  const [needColor, setNeedColor] = useState(false);
+  // If the owner removes the chosen colour while this page is open, the choice is cleared.
+  const activeColor = product.colors.some((c) => c.name === color) ? color : null;
   const image = product.images[Math.min(selected, product.images.length - 1)];
 
   function handleAdd() {
-    addItem(product, quantity);
-    toast.success("Added to your basket", { description: product.title });
+    if (product.colors.length > 0 && !activeColor) {
+      setNeedColor(true);
+      return;
+    }
+    addItem(product, quantity, activeColor);
+    toast.success("Added to your basket", {
+      description: activeColor ? `${product.title} (${activeColor})` : product.title,
+    });
   }
 
   return (
@@ -106,6 +116,41 @@ function ProductPage() {
             <p className="mt-8 max-w-lg whitespace-pre-line text-base leading-relaxed text-charcoal/80">
               {product.description}
             </p>
+          ) : null}
+
+          {product.colors.length > 0 ? (
+            <fieldset className="mt-8">
+              <legend className="text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-forest">
+                Colour
+                {activeColor ? (
+                  <span className="ml-2 font-normal normal-case tracking-normal text-charcoal/75">{activeColor}</span>
+                ) : null}
+              </legend>
+              <div className="mt-3 flex flex-wrap gap-3">
+                {product.colors.map((c) => {
+                  const selected = activeColor === c.name;
+                  return (
+                    <button
+                      key={c.name}
+                      type="button"
+                      title={c.name}
+                      aria-label={c.name}
+                      aria-pressed={selected}
+                      onClick={() => setColor(c.name)}
+                      className={`size-9 cursor-pointer border ${
+                        selected ? "border-transparent ring-2 ring-forest ring-offset-2 ring-offset-background" : "border-charcoal/25"
+                      }`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  );
+                })}
+              </div>
+              {needColor && !activeColor ? (
+                <p role="alert" className="mt-3 text-sm text-destructive">
+                  Please choose a colour.
+                </p>
+              ) : null}
+            </fieldset>
           ) : null}
 
           <div className="mt-10">
