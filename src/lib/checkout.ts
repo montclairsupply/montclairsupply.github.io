@@ -9,7 +9,7 @@ export function orderHref(items: CartItem[]): string | null {
   const base = typeof window === "undefined" ? "" : `${window.location.origin}${window.location.pathname}`;
   const lines = items.map(
     (i) =>
-      `${i.quantity} × ${i.title}${i.color ? ` (${i.color})` : ""} — ${formatZar(i.price)} each = ${formatZar(i.price * i.quantity)}\n${base}#/product/${i.slug}`,
+      `${i.quantity} × ${i.title}${[i.color, i.size].filter(Boolean).length ? ` (${[i.color, i.size].filter(Boolean).join(", ")})` : ""} — ${formatZar(i.price)} each = ${formatZar(i.price * i.quantity)}\n${base}#/product/${i.slug}`,
   );
   const total = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
   const text = [

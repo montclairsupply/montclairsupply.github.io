@@ -39,6 +39,27 @@ export function parseColors(value: unknown): ProductColor[] {
   });
 }
 
+export interface ProductSize {
+  name: string;
+  price: number;
+}
+
+// Pre-filled in the admin form when a product is ticked as "comes in different sizes".
+export const sizePresets = ["Small", "Medium", "Large"];
+
+export function parseSizes(value: unknown): ProductSize[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((s) => {
+    if (s && typeof s === "object") {
+      const { name, price } = s as { name?: unknown; price?: unknown };
+      const n = typeof name === "string" ? name.trim() : "";
+      const amount = Number(price);
+      return n && Number.isFinite(amount) && amount >= 0 ? [{ name: n, price: amount }] : [];
+    }
+    return [];
+  });
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -52,6 +73,7 @@ export interface Product {
   visible: boolean;
   images: string[];
   colors: ProductColor[]; // empty = the product has no colour choice
+  sizes: ProductSize[]; // empty = no size choice; otherwise each size has its own price (price = the lowest)
   createdAt: string;
 }
 
@@ -61,6 +83,15 @@ export const productLabels = [
   { tag: "new-arrival", name: "New Arrival" },
   { tag: "special-offer", name: "Special Offer" },
 ] as const;
+
+export function priceFor(product: Product, size: string | null): number {
+  return (size ? product.sizes.find((s) => s.name === size)?.price : undefined) ?? product.price;
+}
+
+// True when the sizes are not all the same price, so the shop should say "From R…".
+export function sizePricesDiffer(product: Product): boolean {
+  return new Set(product.sizes.map((s) => s.price)).size > 1;
+}
 
 export function labelsFor(product: Product): string[] {
   return productLabels.filter((l) => product.labels.includes(l.tag)).map((l) => l.name);
@@ -80,6 +111,7 @@ export function fromRow(row: Tables<"products">): Product {
     visible: row.visible,
     images: row.images ?? [],
     colors: parseColors(row.colors),
+    sizes: parseSizes(row.sizes),
     createdAt: row.created_at,
   };
 }
