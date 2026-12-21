@@ -1,23 +1,29 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { fetchProducts, type Product } from "@/lib/products";
+import { fetchProducts, priceFor, type Product } from "@/lib/products";
 
 export interface CartItem {
-  lineId: string; // product id, plus the colour when there is one: a notebook in Navy and in Red are two lines
+  lineId: string; // product + colour + size: a Navy notebook and a Red one, or a Small and a Large binder, are separate lines
   productId: string;
   slug: string;
   title: string;
-  price: number;
+  price: number; // the price of the chosen size, when the product has sizes
   image: string | null;
   color: string | null;
+  size: string | null;
   quantity: number;
+}
+
+export interface CartOptions {
+  color?: string | null;
+  size?: string | null;
 }
 
 interface CartStore {
   items: CartItem[];
   isSyncing: boolean;
-  addItem: (product: Product, quantity?: number, color?: string | null) => void;
+  addItem: (product: Product, quantity?: number, options?: CartOptions) => void;
   updateQuantity: (lineId: string, quantity: number) => void;
   removeItem: (lineId: string) => void;
   clearCart: () => void;
@@ -26,7 +32,8 @@ interface CartStore {
 }
 
 const MAX_QTY = 99;
-const lineIdFor = (productId: string, color: string | null) => (color ? `${productId}::${color}` : productId);
+const lineIdFor = (productId: string, color: string | null, size: string | null) =>
+  `${productId}${color ? `::c:${color}` : ""}${size ? `::s:${size}` : ""}`;
 
 export const useCartStore = create<CartStore>()(
   persist(
@@ -34,9 +41,11 @@ export const useCartStore = create<CartStore>()(
       items: [],
       isSyncing: false,
 
-      addItem: (product, quantity = 1, color = null) => {
+      addItem: (product, quantity = 1, options = {}) => {
+        const color = options.color ?? null;
+        const size = options.size ?? null;
         const { items } = get();
-        const lineId = lineIdFor(product.id, color);
+        const lineId = lineIdFor(product.id, color, size);
         const existing = items.find((i) => i.lineId === lineId);
         if (existing) {
           set({
@@ -54,9 +63,10 @@ export const useCartStore = create<CartStore>()(
               productId: product.id,
               slug: product.slug,
               title: product.title,
-              price: product.price,
+              price: priceFor(product, size),
               image: product.images[0] ?? null,
               color,
+              size,
               quantity: Math.min(MAX_QTY, quantity),
             },
           ],
@@ -86,15 +96,17 @@ export const useCartStore = create<CartStore>()(
           const next: CartItem[] = [];
           for (const item of get().items) {
             const p = live.get(item.productId);
-            // Gone, hidden, sold out, or the colour was taken off the product: drop the line.
+            // Gone, hidden, sold out, or the colour or size was taken off the product: drop the line.
             const colourOk = item.color ? p?.colors.some((c) => c.name === item.color) : p?.colors.length === 0;
-            if (!p || !p.visible || !p.inStock || !colourOk) {
+            const sizeOk = item.size ? p?.sizes.some((s) => s.name === item.size) : p?.sizes.length === 0;
+            if (!p || !p.visible || !p.inStock || !colourOk || !sizeOk) {
               changed = true;
               continue;
             }
             const image = p.images[0] ?? null;
-            if (p.price !== item.price || p.title !== item.title || image !== item.image) changed = true;
-            next.push({ ...item, slug: p.slug, title: p.title, price: p.price, image });
+            const price = priceFor(p, item.size);
+            if (price !== item.price || p.title !== item.title || image !== item.image) changed = true;
+            next.push({ ...item, slug: p.slug, title: p.title, price, image });
           }
           if (changed) set({ items: next });
           return changed;
@@ -108,11 +120,15 @@ export const useCartStore = create<CartStore>()(
     }),
     {
       name: "montclair-cart",
-      version: 2,
+      version: 3,
       migrate: (state) => {
         const old = state as { items?: Array<Partial<CartItem> & { productId: string }> };
         return {
-          items: (old.items ?? []).map((i) => ({ ...i, color: i.color ?? null, lineId: i.lineId ?? i.productId })),
+          items: (old.items ?? []).map((i) => {
+            const color = i.color ?? null;
+            const size = i.size ?? null;
+            return { ...i, color, size, lineId: lineIdFor(i.productId, color, size) };
+          }),
         } as Pick<CartStore, "items">;
       },
       storage: createJSONStorage(() => localStorage),
