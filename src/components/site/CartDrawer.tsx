@@ -85,7 +85,11 @@ export function CartDrawer() {
                       <h3 className="truncate font-sans text-sm font-medium text-charcoal">
                         {item.title}
                       </h3>
-                      {item.color ? <p className="mt-1 text-xs text-muted-foreground">Colour: {item.color}</p> : null}
+                      {item.color || item.size ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {[item.size && `Size: ${item.size}`, item.color && `Colour: ${item.color}`].filter(Boolean).join(" · ")}
+                        </p>
+                      ) : null}
                       <p className="mt-2 text-sm font-medium text-forest">{formatZar(item.price)}</p>
                       <div className="mt-3 flex items-center gap-2">
                         <button

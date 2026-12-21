@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { formatZar } from "@/lib/money";
-import { labelsFor, type Product } from "@/lib/products";
+import { labelsFor, sizePricesDiffer, type Product } from "@/lib/products";
 import { useCartStore } from "@/stores/cartStore";
 
 const action =
@@ -25,7 +25,25 @@ export function ProductLabels({ product }: { product: Product }) {
   );
 }
 
-export function Price({ product, className = "" }: { product: Product; className?: string }) {
+export function Price({
+  product,
+  size = null,
+  className = "",
+}: {
+  product: Product;
+  size?: string | null;
+  className?: string;
+}) {
+  // Products with sizes: the chosen size's price, or "From R…" until one is chosen.
+  if (product.sizes.length > 0) {
+    const chosen = size ? product.sizes.find((s) => s.name === size) : undefined;
+    const lowest = Math.min(...product.sizes.map((s) => s.price));
+    return (
+      <p className={className}>
+        {chosen ? formatZar(chosen.price) : `${sizePricesDiffer(product) ? "From " : ""}${formatZar(lowest)}`}
+      </p>
+    );
+  }
   const onSale = product.compareAtPrice !== null && product.compareAtPrice > product.price;
   return (
     <p className={className}>
@@ -90,10 +108,14 @@ export function ProductCard({ product }: { product: Product }) {
           <button type="button" disabled className={action}>
             Sold Out
           </button>
-        ) : product.colors.length > 0 ? (
-          // A colour has to be picked first, which happens on the product page.
+        ) : product.colors.length > 0 || product.sizes.length > 0 ? (
+          // A colour and/or size has to be picked first, which happens on the product page.
           <Link to="/product/$handle" params={{ handle: product.slug }} className={action}>
-            Choose Colour
+            {product.sizes.length > 0 && product.colors.length > 0
+              ? "Choose Options"
+              : product.sizes.length > 0
+                ? "Choose Size"
+                : "Choose Colour"}
           </Link>
         ) : (
           <button type="button" onClick={handleAdd} className={action}>
