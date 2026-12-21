@@ -17,12 +17,14 @@ create table if not exists public.products (
   visible          boolean not null default true,
   images           text[] not null default '{}',
   colors           jsonb not null default '[]'::jsonb, -- [{"name":"Navy","hex":"#1e3a5f"}]; empty = no colour choice
+  sizes            jsonb not null default '[]'::jsonb, -- [{"name":"Small","price":45}]; empty = no size choice
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
 );
 
 -- Safe on databases created before colours existed.
 alter table public.products add column if not exists colors jsonb not null default '[]'::jsonb;
+alter table public.products add column if not exists sizes jsonb not null default '[]'::jsonb;
 
 create index if not exists products_category_idx on public.products (category);
 create index if not exists products_created_idx on public.products (created_at desc);
