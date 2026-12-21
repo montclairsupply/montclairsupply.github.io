@@ -48,19 +48,22 @@ function ProductPage() {
   const [selected, setSelected] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [color, setColor] = useState<string | null>(null);
-  const [needColor, setNeedColor] = useState(false);
+  const [size, setSize] = useState<string | null>(null);
+  const [triedToAdd, setTriedToAdd] = useState(false);
   // If the owner removes the chosen colour while this page is open, the choice is cleared.
   const activeColor = product.colors.some((c) => c.name === color) ? color : null;
+  const activeSize = product.sizes.some((s) => s.name === size) ? size : null;
   const image = product.images[Math.min(selected, product.images.length - 1)];
 
   function handleAdd() {
-    if (product.colors.length > 0 && !activeColor) {
-      setNeedColor(true);
+    if ((product.colors.length > 0 && !activeColor) || (product.sizes.length > 0 && !activeSize)) {
+      setTriedToAdd(true);
       return;
     }
-    addItem(product, quantity, activeColor);
+    addItem(product, quantity, { color: activeColor, size: activeSize });
+    const chosen = [activeColor, activeSize].filter(Boolean).join(", ");
     toast.success("Added to your basket", {
-      description: activeColor ? `${product.title} (${activeColor})` : product.title,
+      description: chosen ? `${product.title} (${chosen})` : product.title,
     });
   }
 
@@ -111,7 +114,7 @@ function ProductPage() {
         <div className="lg:pt-6">
           {category ? <p className="eyebrow text-sage">{category.navLabel}</p> : null}
           <h1 className="mt-4 text-4xl leading-tight text-forest md:text-5xl">{product.title}</h1>
-          <Price product={product} className="mt-5 font-display text-3xl text-forest" />
+          <Price product={product} size={activeSize} className="mt-5 font-display text-3xl text-forest" />
           {product.description ? (
             <p className="mt-8 max-w-lg whitespace-pre-line text-base leading-relaxed text-charcoal/80">
               {product.description}
@@ -145,9 +148,45 @@ function ProductPage() {
                   );
                 })}
               </div>
-              {needColor && !activeColor ? (
+              {triedToAdd && !activeColor ? (
                 <p role="alert" className="mt-3 text-sm text-destructive">
                   Please choose a colour.
+                </p>
+              ) : null}
+            </fieldset>
+          ) : null}
+
+          {product.sizes.length > 0 ? (
+            <fieldset className="mt-8">
+              <legend className="text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-forest">
+                Size
+                {activeSize ? (
+                  <span className="ml-2 font-normal normal-case tracking-normal text-charcoal/75">{activeSize}</span>
+                ) : null}
+              </legend>
+              <div className="mt-3 flex flex-wrap gap-3">
+                {product.sizes.map((s) => {
+                  const selected = activeSize === s.name;
+                  return (
+                    <button
+                      key={s.name}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setSize(s.name)}
+                      className={`min-w-20 cursor-pointer border px-5 py-2.5 text-sm transition-colors ${
+                        selected
+                          ? "border-forest bg-forest text-ivory"
+                          : "border-border bg-card text-forest hover:border-forest"
+                      }`}
+                    >
+                      {s.name}
+                    </button>
+                  );
+                })}
+              </div>
+              {triedToAdd && !activeSize ? (
+                <p role="alert" className="mt-3 text-sm text-destructive">
+                  Please choose a size.
                 </p>
               ) : null}
             </fieldset>

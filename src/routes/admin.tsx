@@ -230,7 +230,8 @@ function Dashboard({ email, signOut }: { email: string; signOut: () => void }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-charcoal">{p.title}</p>
                   <p className="mt-1 text-xs text-charcoal/65">
-                    {findCategory(p.category)?.navLabel ?? p.category} · {formatZar(p.price)}
+                    {findCategory(p.category)?.navLabel ?? p.category} · {p.sizes.length > 0 ? "from " : ""}{formatZar(p.price)}
+                    {p.sizes.length > 0 ? ` · ${p.sizes.length} sizes` : ""}
                     {p.colors.length > 0 ? ` · ${p.colors.length} colours` : ""}
                     {!p.inStock ? " · Sold out" : ""}
                     {!p.visible ? " · Hidden" : ""}
